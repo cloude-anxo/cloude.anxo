@@ -1,7 +1,9 @@
 // Used by trips.html. The person is identified by their phone's push address.
-// Actions: get, location, history, addTrip, updTrip, pauseTrip, delTrip, skip.
+// Actions: get, location, history, checkTrip, addTrip, updTrip, pauseTrip, delTrip, skip.
+const cors = require('./_cors');
 const { db } = require('./_lib');
-const { detectProfile } = require('./_profiles');
+const { detectProfile, PROFILES } = require('./_profiles');
+const { tripAlert } = require('./_trips');
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const MODES = ['driving', 'twowheeler', 'cycling', 'walking', 'transit'];
@@ -10,6 +12,7 @@ const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v 
 const place = (p) => p && typeof p.name === 'string' && p.name.trim() && num(p.lat, -90, 90) && num(p.lon, -180, 180);
 
 module.exports = async (req, res) => {
+  if (cors(req, res)) return;
   if (req.method !== 'POST') return res.status(405).end();
   try {
     const b = req.body || {};
@@ -76,6 +79,17 @@ module.exports = async (req, res) => {
       if (!UUID.test(b.id || '')) return res.status(400).json({ error: 'bad request' });
       await db('trips?id=eq.' + b.id + '&sub_id=eq.' + me.id, { method: 'DELETE' });
       return res.json({ ok: true });
+    }
+
+    if (b.action === 'checkTrip') {
+      // Preview: what would we say about this trip, using today's forecast, right now?
+      if (!UUID.test(b.id || '')) return res.status(400).json({ error: 'bad request' });
+      const rows2 = await db('trips?select=*&id=eq.' + b.id + '&sub_id=eq.' + me.id);
+      const t = rows2 && rows2[0];
+      if (!t) return res.status(404).json({ error: 'trip not found' });
+      const P = PROFILES[detectProfile(me.lat, me.lon)];
+      const a = await tripAlert(t, P);
+      return res.json({ alert: a || null });
     }
 
     if (b.action === 'history') {
