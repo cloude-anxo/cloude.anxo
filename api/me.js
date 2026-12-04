@@ -25,6 +25,13 @@ module.exports = async (req, res) => {
     const me = rows && rows[0];
     if (!me) return res.status(404).json({ error: 'not_subscribed' });
 
+    if (b.action === 'deleteData') {          // "Delete my alert data": removes history, trips and the saved device
+      await db('alert_log?sub_id=eq.' + me.id, { method: 'DELETE' });
+      await db('trips?sub_id=eq.' + me.id, { method: 'DELETE' });
+      await db('subscriptions?id=eq.' + me.id, { method: 'DELETE' });
+      return res.json({ ok: true });
+    }
+
     if (b.action === 'get') {
       const trips = await db('trips?select=id,from_name,from_lat,from_lon,to_name,to_lat,to_lon,modes,days,depart_time,notes,paused&order=created_at.asc&sub_id=eq.' + me.id);
       return res.json({ profile: me.profile, lat: me.lat, lon: me.lon, tz: me.tz, skipped: !!me.trips_skip, trips: trips || [] });
@@ -57,6 +64,7 @@ module.exports = async (req, res) => {
       const have = await db('trips?select=id&sub_id=eq.' + me.id);
       if ((have || []).length >= MAX_TRIPS) return res.status(400).json({ error: 'You can save up to ' + MAX_TRIPS + ' trips.' });
       await db('trips', { method: 'POST', body: Object.assign({ sub_id: me.id }, t) });
+      if (me.trips_skip) await db('subscriptions?id=eq.' + me.id, { method: 'PATCH', body: { trips_skip: false } });   // adding a trip turns reminders back on
       return res.json({ ok: true });
     }
 
@@ -66,12 +74,14 @@ module.exports = async (req, res) => {
       if (!t) return res.status(400).json({ error: 'missing or wrong fields' });
       t.last_alert = null;                       // a changed trip can alert again today
       await db('trips?id=eq.' + b.id + '&sub_id=eq.' + me.id, { method: 'PATCH', body: t });
+      if (me.trips_skip) await db('subscriptions?id=eq.' + me.id, { method: 'PATCH', body: { trips_skip: false } });
       return res.json({ ok: true });
     }
 
     if (b.action === 'pauseTrip') {
       if (!UUID.test(b.id || '') || typeof b.paused !== 'boolean') return res.status(400).json({ error: 'bad request' });
       await db('trips?id=eq.' + b.id + '&sub_id=eq.' + me.id, { method: 'PATCH', body: { paused: b.paused } });
+      if (!b.paused && me.trips_skip) await db('subscriptions?id=eq.' + me.id, { method: 'PATCH', body: { trips_skip: false } });
       return res.json({ ok: true });
     }
 
