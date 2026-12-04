@@ -4,6 +4,7 @@ const cors = require('./_cors');
 const { db } = require('./_lib');
 const { detectProfile, PROFILES } = require('./_profiles');
 const { tripAlert } = require('./_trips');
+const { farmAlert } = require('./_farm');
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const MODES = ['driving', 'twowheeler', 'cycling', 'walking', 'transit'];
@@ -100,6 +101,11 @@ module.exports = async (req, res) => {
       const P = PROFILES[detectProfile(me.lat, me.lon)];
       const a = await tripAlert(t, P);
       return res.json({ alert: a || null });
+    }
+
+    if (b.action === 'farm') {               // farmer advice for this device's saved location
+      const P = PROFILES[detectProfile(me.lat, me.lon)];
+      return res.json(await farmAlert(me.lat, me.lon, P));
     }
 
     if (b.action === 'history') {
